@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  # Broker MQTT
+  mosquitto:
+    image: eclipse-mosquitto
+    container_name: iot_mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+
+  # Banco de Dados (InfluxDB v2)
+  influxdb:
+    image: influxdb:2.7
+    container_name: iot_influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=admin123456
+      - DOCKER_INFLUXDB_INIT_ORG=minha_organizacao
+      - DOCKER_INFLUXDB_INIT_BUCKET=sensor_data
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=token-super-secreto-admin
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+
+  # Lógica de Processamento
+  python_bridge:
+    build: ./python_bridge
+    container_name: iot_python_bridge
+    restart: always
+    environment:
+      - MQTT_BROKER=mosquitto  # Nome do container do MQTT
+      - MQTT_PORT=1883
+      - MQTT_USER=admin
+      - MQTT_PASS=admin123
+      - INFLUX_URL=http://influxdb:8086 # Nome do container do Influx
+      - INFLUX_TOKEN=token-super-secreto-admin
+      - INFLUX_ORG=minha_organizacao
+      - INFLUX_BUCKET=sensor_data
+    depends_on:
+      - mosquitto
+      - influxdb
+
+  # Visualização (Grafana)
+  grafana:
+    image: grafana/grafana
+    container_name: iot_grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - influxdb
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+volumes:
+  influxdb_data:
+  node_red_data:
+  grafana_data:
