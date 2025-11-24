@@ -1,68 +1,87 @@
 #include <WiFi.h>
 #include <esp_now.h>
 
-// --- CONFIGURAÇÕES DO SENSOR ---
-const int SENSOR_ID = 1;       // <--- MUDE ISSO PARA CADA ESP (1 a 10)
-const int PINO_LEITURA = 34;   // Pino ADC
-uint8_t gatewayAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}; // <--- COLOCAR MAC DO GATEWAY AQUI
+// ====================================================
+// CONFIGURAÇÕES
+// ====================================================
+const int SENSOR_ID = 2; 
+const long INTERVALO_ENVIO_MS = 10000; // 10 segundos em milissegundos
 
-// Estrutura de dados
+// MAC DO GATEWAY (O seu MAC)
+uint8_t gatewayAddress[] = {0x00, 0x4B, 0x12, 0xEF, 0x4E, 0x94}; 
+const int PINO_SENSOR = 35;
+
+// ====================================================
+
 typedef struct struct_message {
   int id;
   float leitura;
-  float bateria;
 } struct_message;
 
 struct_message myData;
+esp_now_peer_info_t peerInfo;
+unsigned long tempoAnterior = 0;
 
-// Callback de envio (para saber se o Gateway recebeu)
+// Callback de envio (Mantendo o cast para evitar aquele erro de compilação)
 void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
-  Serial.print("\r\nStatus de Envio: ");
-  Serial.println(status == ESP_NOW_SEND_SUCCESS ? "Sucesso" : "Falha");
+  // Opcional: Acender um LED rápido aqui para indicar que enviou
+  // Serial.print status se estiver com PC ligado
 }
 
 void setup() {
   Serial.begin(115200);
+  
+  // Configurações iniciais
   WiFi.mode(WIFI_STA);
+  // (Opcional) Tentar fixar o canal do Wi-Fi para ser mais rápido, se souber qual o Gateway usa
+  // esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
 
-  // Inicializa ESP-NOW
   if (esp_now_init() != ESP_OK) {
-    Serial.println("Erro ao iniciar ESP-NOW");
-    return;
+    Serial.println("Erro ESP-NOW");
+    ESP.restart();
   }
-  esp_now_register_send_cb(OnDataSent);
 
-  // Registra o par (Gateway)
-  esp_now_peer_info_t peerInfo = {};
+  // Registra callback com o 'fix' de compatibilidade
+  esp_now_register_send_cb((esp_now_send_cb_t)OnDataSent);
+
+  // Adiciona Gateway
   memcpy(peerInfo.peer_addr, gatewayAddress, 6);
   peerInfo.channel = 0;  
   peerInfo.encrypt = false;
   
   if (esp_now_add_peer(&peerInfo) != ESP_OK){
-    Serial.println("Falha ao adicionar Gateway");
-    return;
+    Serial.println("Falha ao adicionar par");
   }
-
-  // --- LEITURA DOS DADOS ---
-  // Simulação de leitura e conversão simples
-  int analogVal = analogRead(PINO_LEITURA);
-  myData.id = SENSOR_ID;
-  myData.leitura = (analogVal * 3.3) / 4095.0; // Exemplo de conversão para Volts
-  myData.bateria = 4.2; // Exemplo estático
-
-  // --- ENVIO ---
-  esp_now_send(gatewayAddress, (uint8_t *) &myData, sizeof(myData));
   
-  // Espera um pouco para garantir o envio antes de dormir
-  delay(100); 
-
-  // --- DEEP SLEEP ---
-  Serial.println("Dormindo por 10 min...");
-  uint64_t tempo_sono = 10 * 60 * 1000000; // 10 minutos em microsegundos
-  esp_sleep_enable_timer_wakeup(tempo_sono);
-  esp_deep_sleep_start();
+  Serial.println("Sensor Iniciado (Modo Contínuo)");
 }
 
 void loop() {
-  // Nada aqui, o ESP dorme no setup
+  unsigned long tempoAtual = millis();
+
+  // Verifica se passaram 10 segundos (10000 ms)
+  if (tempoAtual - tempoAnterior >= INTERVALO_ENVIO_MS) {
+    // Atualiza o tempo para a próxima contagem
+    tempoAnterior = tempoAtual;
+
+    // 1. Ler Sensor
+    int leituraRaw = analogRead(PINO_SENSOR);
+    
+    // 2. Preparar Dados
+    myData.id = SENSOR_ID;
+    myData.leitura = (float)leituraRaw;
+
+    // 3. Enviar
+    Serial.print("Enviando leitura: ");
+    Serial.println(myData.leitura);
+    
+    esp_err_t result = esp_now_send(gatewayAddress, (uint8_t *) &myData, sizeof(myData));
+    
+    if (result != ESP_OK) {
+      Serial.println("Erro no envio");
+    }
+  }
+  
+  // Aqui o ESP32 fica "livre" nos outros 9.9 segundos
+  // Você poderia ler botões ou piscar LEDs aqui sem travar o envio.
 }
