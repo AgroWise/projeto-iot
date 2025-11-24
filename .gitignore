@@ -1,3 +1,5 @@
 passwd
-mosquitto/data/
-mosquitto/log/
+mosquitto/data/*
+mosquitto/log/*
+!mosquitto/log/.gitkeep
+!mosquitto/data/.gitkeep
